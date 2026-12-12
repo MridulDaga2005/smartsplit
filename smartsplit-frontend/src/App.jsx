@@ -1,0 +1,1164 @@
+
+import { useEffect, useState } from 'react';
+import './App.css';
+
+const API_BASE = 'http://localhost:8080/api';
+const USER_ID = 1;
+
+function App() {
+  const [activePage, setActivePage] = useState('Dashboard');
+
+  const [categories, setCategories] = useState([]);
+  const [expenses, setExpenses] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const today = new Date();
+  const localToday = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-');
+
+  const [amount, setAmount] = useState('');
+  const [description, setDescription] = useState('');
+  const [expenseDate, setExpenseDate] = useState(localToday);
+  const [categoryId, setCategoryId] = useState('');
+
+  // Budget state
+  const [budgetAmount, setBudgetAmount] = useState('');
+  const [budgetYear, setBudgetYear] = useState(String(today.getFullYear()));
+  const [budgetMonth, setBudgetMonth] = useState(
+    String(today.getMonth() + 1)
+  );
+  const [budgetSummary, setBudgetSummary] = useState(null);
+  const [budgetLoading, setBudgetLoading] = useState(false);
+  const [budgetSubmitting, setBudgetSubmitting] = useState(false);
+  const [budgetError, setBudgetError] = useState('');
+  const [budgetSuccess, setBudgetSuccess] = useState('');
+
+  // Reports state
+  const [reportYear, setReportYear] = useState(String(today.getFullYear()));
+  const [reportMonth, setReportMonth] = useState(
+    String(today.getMonth() + 1)
+  );
+  const [reportData, setReportData] = useState([]);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState('');
+
+  const menuItems = [
+    { name: 'Dashboard', icon: '▦' },
+    { name: 'Transactions', icon: '↕' },
+    { name: 'Budgets', icon: '▤' },
+    { name: 'Reports', icon: '◷' },
+  ];
+
+  const monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  // Load expenses and categories for Dashboard and Transactions.
+  useEffect(() => {
+    if (activePage !== 'Transactions' && activePage !== 'Dashboard') {
+      return;
+    }
+
+    const loadData = async () => {
+      setLoading(true);
+      setError('');
+
+      try {
+        const [categoryResponse, expenseResponse] = await Promise.all([
+          fetch(`${API_BASE}/categories`),
+          fetch(`${API_BASE}/expenses/user/${USER_ID}`),
+        ]);
+
+        if (!categoryResponse.ok) {
+          throw new Error('Could not load expense categories.');
+        }
+
+        if (!expenseResponse.ok) {
+          throw new Error('Could not load your expenses.');
+        }
+
+        const categoryData = await categoryResponse.json();
+        const expenseData = await expenseResponse.json();
+
+        setCategories(categoryData);
+        setExpenses(expenseData);
+
+        if (categoryData.length > 0) {
+          setCategoryId((current) =>
+            current || String(categoryData[0].id)
+          );
+        }
+      } catch (err) {
+        setError(
+          `${err.message} Make sure your Spring Boot backend is running.`
+        );
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadData();
+  }, [activePage]);
+
+  // Load the selected month's budget summary.
+  const loadBudgetSummary = async (year, month) => {
+    setBudgetLoading(true);
+    setBudgetError('');
+
+    try {
+      const response = await fetch(
+        `${API_BASE}/budgets/user/${USER_ID}/summary?year=${year}&month=${month}`
+      );
+
+      if (!response.ok) {
+        setBudgetSummary(null);
+        setBudgetAmount('');
+        return;
+      }
+
+      const data = await response.json();
+      setBudgetSummary(data);
+      setBudgetAmount(
+        data.budgetAmount !== undefined && data.budgetAmount !== null
+          ? String(data.budgetAmount)
+          : data.amount !== undefined && data.amount !== null
+          ? String(data.amount)
+          : ''
+      );
+    } catch (err) {
+      setBudgetError(
+        `${err.message} Make sure your Spring Boot backend is running.`
+      );
+      setBudgetSummary(null);
+    } finally {
+      setBudgetLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activePage === 'Budgets') {
+      loadBudgetSummary(budgetYear, budgetMonth);
+    }
+  }, [activePage, budgetYear, budgetMonth]);
+
+  // Load category-wise expense report for the selected month.
+  useEffect(() => {
+    if (activePage !== 'Reports') {
+      return;
+    }
+
+    const loadReport = async () => {
+      setReportLoading(true);
+      setReportError('');
+      setReportData([]);
+
+      try {
+        const response = await fetch(
+          `${API_BASE}/expenses/user/${USER_ID}/category-summary?year=${reportYear}&month=${reportMonth}`
+        );
+
+        if (!response.ok) {
+          throw new Error('Could not load the expense report.');
+        }
+
+        const data = await response.json();
+        setReportData(data);
+      } catch (err) {
+        setReportError(
+          `${err.message} Make sure your Spring Boot backend is running.`
+        );
+      } finally {
+        setReportLoading(false);
+      }
+    };
+
+    loadReport();
+  }, [activePage, reportYear, reportMonth]);
+
+  // Add an expense using the Spring Boot API.
+  const handleAddExpense = async (event) => {
+    event.preventDefault();
+
+    setError('');
+    setSuccess('');
+
+    if (!amount || Number(amount) <= 0) {
+      setError('Please enter an amount greater than zero.');
+      return;
+    }
+
+    if (!description.trim()) {
+      setError('Please enter a description.');
+      return;
+    }
+
+    if (!categoryId) {
+      setError('Please select a category.');
+      return;
+    }
+
+    setSubmitting(true);
+
+    const expenseRequest = {
+      amount: Number(amount),
+      description: description.trim(),
+      expenseDate,
+      userId: USER_ID,
+      categoryId: Number(categoryId),
+    };
+
+    try {
+      const response = await fetch(`${API_BASE}/expenses`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(expenseRequest),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(
+          errorData?.message || 'Could not add the expense.'
+        );
+      }
+
+      const savedExpense = await response.json();
+
+      setExpenses((current) => [savedExpense, ...current]);
+      setAmount('');
+      setDescription('');
+      setExpenseDate(localToday);
+      setSuccess('Expense added successfully!');
+    } catch (err) {
+      setError(
+        `${err.message} Please check that the backend is running.`
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Save or update the selected month's budget.
+  const handleSaveBudget = async (event) => {
+    event.preventDefault();
+
+    setBudgetError('');
+    setBudgetSuccess('');
+
+    if (!budgetAmount || Number(budgetAmount) <= 0) {
+      setBudgetError('Please enter a budget greater than zero.');
+      return;
+    }
+
+    if (
+      !Number.isInteger(Number(budgetYear)) ||
+      Number(budgetYear) < 1
+    ) {
+      setBudgetError('Please enter a valid year.');
+      return;
+    }
+
+    setBudgetSubmitting(true);
+
+    const budgetRequest = {
+      amount: Number(budgetAmount),
+      year: Number(budgetYear),
+      month: Number(budgetMonth),
+      userId: USER_ID,
+    };
+
+    try {
+      const response = await fetch(`${API_BASE}/budgets`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(budgetRequest),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(
+          errorData?.message || 'Could not save your budget.'
+        );
+      }
+
+      setBudgetSuccess('Monthly budget saved successfully!');
+      await loadBudgetSummary(budgetYear, budgetMonth);
+    } catch (err) {
+      setBudgetError(
+        `${err.message} Please check that the backend is running.`
+      );
+    } finally {
+      setBudgetSubmitting(false);
+    }
+  };
+
+  // Format amounts in Indian currency format.
+  const formatAmount = (value) =>
+    `₹${Number(value || 0).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+
+  // Format expense dates for display.
+  const formatDate = (date) => {
+    if (!date) return '';
+
+    return new Date(`${date}T00:00:00`).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  };
+
+  // Current month's spending for Dashboard.
+  const currentMonth = localToday.slice(0, 7);
+
+  const monthlyTotal = expenses
+    .filter((expense) =>
+      expense.expenseDate?.startsWith(currentMonth)
+    )
+    .reduce(
+      (total, expense) => total + Number(expense.amount || 0),
+      0
+    );
+
+  // Budget summary values.
+  const currentBudget = Number(
+    budgetSummary?.budgetAmount ?? budgetSummary?.amount ?? 0
+  );
+
+  const currentSpent = Number(
+    budgetSummary?.totalSpent ?? budgetSummary?.spent ?? 0
+  );
+
+  const remainingBudget = Number(
+    budgetSummary?.remainingAmount ??
+      budgetSummary?.remaining ??
+      Math.max(currentBudget - currentSpent, 0)
+  );
+
+  const budgetPercentage = Number(
+    budgetSummary?.percentageUsed ??
+      budgetSummary?.percentage ??
+      (currentBudget > 0 ? (currentSpent / currentBudget) * 100 : 0)
+  );
+
+  // Sort expenses by date, newest first.
+  const sortedExpenses = [...expenses].sort((a, b) => {
+    const dateComparison = (b.expenseDate || '').localeCompare(
+      a.expenseDate || ''
+    );
+
+    if (dateComparison !== 0) return dateComparison;
+
+    return Number(b.id || 0) - Number(a.id || 0);
+  });
+
+  // Reports calculations.
+  const reportTotal = reportData.reduce(
+    (total, item) => total + Number(item.totalAmount || 0),
+    0
+  );
+
+  const highestCategoryTotal = Math.max(
+    ...reportData.map((item) => Number(item.totalAmount || 0)),
+    0
+  );
+
+  const sortedReportData = [...reportData].sort(
+    (a, b) => Number(b.totalAmount || 0) - Number(a.totalAmount || 0)
+  );
+
+  return (
+    <div className="app">
+      {/* Sidebar */}
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-icon">S</div>
+          <span>SmartSplit</span>
+        </div>
+
+        <div className="menu-label">MENU</div>
+
+        <nav className="navigation">
+          {menuItems.map((item) => (
+            <button
+              key={item.name}
+              className={`nav-item ${
+                activePage === item.name ? 'active' : ''
+              }`}
+              onClick={() => {
+                setActivePage(item.name);
+                setError('');
+                setSuccess('');
+                setBudgetError('');
+                setBudgetSuccess('');
+                setReportError('');
+              }}
+            >
+              <span>{item.icon}</span>
+              {item.name}
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <div className="profile">
+            <div className="avatar">M</div>
+            <div>
+              <strong>My Account</strong>
+              <small>Personal Tracker</small>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <main className="main-content">
+        {/* Top Bar */}
+        <header className="topbar">
+          <div>
+            <h1>{activePage}</h1>
+            <p>
+              {activePage === 'Dashboard'
+                ? "Here's what's happening with your expenses."
+                : `Manage and view your ${activePage.toLowerCase()}.`}
+            </p>
+          </div>
+
+          <button className="profile-button">M</button>
+        </header>
+
+        {/* Dashboard */}
+        {activePage === 'Dashboard' && (
+          <>
+            <section className="welcome">
+              <div>
+                <p className="eyebrow">OVERVIEW</p>
+                <h2>Welcome back!</h2>
+                <p>
+                  Keep track of your spending and stay on budget.
+                </p>
+              </div>
+
+              <button
+                className="add-button"
+                onClick={() => {
+                  setActivePage('Transactions');
+                  setError('');
+                  setSuccess('');
+                }}
+              >
+                ＋ Add Expense
+              </button>
+            </section>
+
+            {/* Summary Cards */}
+            <section className="summary-grid">
+              <div className="summary-card">
+                <div className="card-heading">
+                  <span>Total Balance</span>
+                  <span className="card-icon purple">₹</span>
+                </div>
+                <h2>₹24,500.00</h2>
+                <p className="muted">Your available balance</p>
+              </div>
+
+              <div className="summary-card">
+                <div className="card-heading">
+                  <span>Monthly Spending</span>
+                  <span className="card-icon orange">↗</span>
+                </div>
+                <h2>{formatAmount(monthlyTotal)}</h2>
+                <p className="muted">Spent this month</p>
+              </div>
+
+              <div className="summary-card">
+                <div className="card-heading">
+                  <span>Monthly Budget</span>
+                  <span className="card-icon green">▤</span>
+                </div>
+                <h2>
+                  {currentBudget > 0
+                    ? formatAmount(currentBudget)
+                    : 'Not set'}
+                </h2>
+                <p className="muted">Your planned spending limit</p>
+              </div>
+            </section>
+
+            {/* Recent Transactions and Budget */}
+            <section className="content-grid">
+              <div className="panel transactions-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h3>Recent Transactions</h3>
+                    <p>Your latest expenses</p>
+                  </div>
+
+                  <button
+                    className="text-button"
+                    onClick={() => setActivePage('Transactions')}
+                  >
+                    View all →
+                  </button>
+                </div>
+
+                {loading ? (
+                  <p className="list-message">
+                    Loading your expenses...
+                  </p>
+                ) : sortedExpenses.length === 0 ? (
+                  <p className="list-message">
+                    No transactions yet. Add your first expense.
+                  </p>
+                ) : (
+                  sortedExpenses.slice(0, 4).map((expense) => (
+                    <div className="transaction" key={expense.id}>
+                      <div className="transaction-icon shopping">₹</div>
+
+                      <div className="transaction-details">
+                        <strong>{expense.description}</strong>
+                        <small>
+                          {expense.categoryName || 'Uncategorized'}
+                          {' · '}
+                          {formatDate(expense.expenseDate)}
+                        </small>
+                      </div>
+
+                      <strong className="amount">
+                        − {formatAmount(expense.amount)}
+                      </strong>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="panel budget-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h3>Budget Overview</h3>
+                    <p>Your monthly spending limit</p>
+                  </div>
+                  <button
+                    className="text-button"
+                    onClick={() => setActivePage('Budgets')}
+                  >
+                    Manage →
+                  </button>
+                </div>
+
+                <div className="budget-total">
+                  <strong>{formatAmount(monthlyTotal)}</strong>
+                  <span>spent this month</span>
+                </div>
+
+                <div className="progress-track">
+                  <div
+                    className="progress-fill"
+                    style={{
+                      width: `${
+                        currentBudget > 0
+                          ? Math.min(
+                              (monthlyTotal / currentBudget) * 100,
+                              100
+                            )
+                          : 0
+                      }%`,
+                    }}
+                  ></div>
+                </div>
+
+                <div className="budget-caption">
+                  <span>
+                    {currentBudget > 0
+                      ? `${(
+                          (monthlyTotal / currentBudget) *
+                          100
+                        ).toFixed(2)}% used`
+                      : 'No budget set'}
+                  </span>
+                  <span>
+                    {currentBudget > 0
+                      ? `${formatAmount(
+                          Math.max(currentBudget - monthlyTotal, 0)
+                        )} left`
+                      : 'Set a budget'}
+                  </span>
+                </div>
+
+                <div className="budget-note">
+                  <span className="note-icon">✓</span>
+                  <p>
+                    {currentBudget === 0
+                      ? 'Set a monthly budget to track your spending.'
+                      : monthlyTotal > currentBudget
+                      ? 'You have exceeded your monthly budget.'
+                      : 'Spending compared with your monthly budget.'}
+                  </p>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* Transactions Page */}
+        {activePage === 'Transactions' && (
+          <section className="panel feature-page">
+            <div className="feature-heading">
+              <div>
+                <h2>Transactions</h2>
+                <p>
+                  Add an expense and view your saved transactions.
+                </p>
+              </div>
+            </div>
+
+            <form className="expense-form" onSubmit={handleAddExpense}>
+              <h3>Add New Expense</h3>
+
+              <div className="form-grid">
+                <div className="form-field">
+                  <label htmlFor="description">Description</label>
+                  <input
+                    id="description"
+                    type="text"
+                    placeholder="e.g. Lunch"
+                    value={description}
+                    onChange={(event) =>
+                      setDescription(event.target.value)
+                    }
+                    required
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="amount">Amount (₹)</label>
+                  <input
+                    id="amount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="e.g. 250"
+                    value={amount}
+                    onChange={(event) => setAmount(event.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="category">Category</label>
+                  <select
+                    id="category"
+                    value={categoryId}
+                    onChange={(event) =>
+                      setCategoryId(event.target.value)
+                    }
+                    required
+                  >
+                    <option value="">Select a category</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="expenseDate">Date</label>
+                  <input
+                    id="expenseDate"
+                    type="date"
+                    value={expenseDate}
+                    onChange={(event) =>
+                      setExpenseDate(event.target.value)
+                    }
+                    required
+                  />
+                </div>
+              </div>
+
+              {error && <p className="form-message error">{error}</p>}
+
+              {success && (
+                <p className="form-message success">{success}</p>
+              )}
+
+              <button
+                className="add-button submit-button"
+                type="submit"
+                disabled={submitting || loading}
+              >
+                {submitting ? 'Saving...' : '＋ Save Expense'}
+              </button>
+            </form>
+
+            <div className="expense-list-heading">
+              <div>
+                <h3>All Transactions</h3>
+                <p>Expenses saved to your account</p>
+              </div>
+
+              <strong>
+                {formatAmount(
+                  expenses.reduce(
+                    (total, expense) =>
+                      total + Number(expense.amount || 0),
+                    0
+                  )
+                )}
+              </strong>
+            </div>
+
+            {loading ? (
+              <p className="list-message">
+                Loading your expenses...
+              </p>
+            ) : expenses.length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-icon">↕</div>
+                <h3>No expenses found</h3>
+                <p>
+                  Add your first expense using the form above.
+                </p>
+              </div>
+            ) : (
+              <div className="expense-list">
+                {sortedExpenses.map((expense) => (
+                  <div className="transaction" key={expense.id}>
+                    <div className="transaction-icon shopping">₹</div>
+
+                    <div className="transaction-details">
+                      <strong>{expense.description}</strong>
+                      <small>
+                        {expense.categoryName || 'Uncategorized'}
+                        {' · '}
+                        {formatDate(expense.expenseDate)}
+                      </small>
+                    </div>
+
+                    <strong className="amount">
+                      − {formatAmount(expense.amount)}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Budgets Page */}
+        {activePage === 'Budgets' && (
+          <section className="panel feature-page">
+            <div className="feature-heading">
+              <div>
+                <h2>Budgets</h2>
+                <p>Plan and manage your monthly spending.</p>
+              </div>
+            </div>
+
+            <form className="expense-form" onSubmit={handleSaveBudget}>
+              <h3>Set Monthly Budget</h3>
+
+              <div className="form-grid">
+                <div className="form-field">
+                  <label htmlFor="budgetMonth">Month</label>
+                  <select
+                    id="budgetMonth"
+                    value={budgetMonth}
+                    onChange={(event) => {
+                      setBudgetMonth(event.target.value);
+                      setBudgetSuccess('');
+                      setBudgetError('');
+                    }}
+                    required
+                  >
+                    {monthNames.map((name, index) => (
+                      <option key={name} value={String(index + 1)}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="budgetYear">Year</label>
+                  <input
+                    id="budgetYear"
+                    type="number"
+                    min="1"
+                    value={budgetYear}
+                    onChange={(event) => {
+                      setBudgetYear(event.target.value);
+                      setBudgetSuccess('');
+                      setBudgetError('');
+                    }}
+                    required
+                  />
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="budgetAmount">Budget Amount (₹)</label>
+                  <input
+                    id="budgetAmount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="e.g. 20000"
+                    value={budgetAmount}
+                    onChange={(event) =>
+                      setBudgetAmount(event.target.value)
+                    }
+                    required
+                  />
+                </div>
+              </div>
+
+              {budgetError && (
+                <p className="form-message error">{budgetError}</p>
+              )}
+
+              {budgetSuccess && (
+                <p className="form-message success">
+                  {budgetSuccess}
+                </p>
+              )}
+
+              <button
+                className="add-button submit-button"
+                type="submit"
+                disabled={budgetSubmitting || budgetLoading}
+              >
+                {budgetSubmitting
+                  ? 'Saving...'
+                  : '＋ Save Monthly Budget'}
+              </button>
+            </form>
+
+            <div className="expense-list-heading">
+              <div>
+                <h3>
+                  {monthNames[Number(budgetMonth) - 1]} {budgetYear}{' '}
+                  Summary
+                </h3>
+                <p>Your budget and spending for the selected month</p>
+              </div>
+            </div>
+
+            {budgetLoading ? (
+              <p className="list-message">Loading budget details...</p>
+            ) : (
+              <>
+                <section className="summary-grid">
+                  <div className="summary-card">
+                    <div className="card-heading">
+                      <span>Monthly Budget</span>
+                      <span className="card-icon purple">₹</span>
+                    </div>
+                    <h2>
+                      {currentBudget > 0
+                        ? formatAmount(currentBudget)
+                        : 'Not set'}
+                    </h2>
+                    <p className="muted">Your planned spending limit</p>
+                  </div>
+
+                  <div className="summary-card">
+                    <div className="card-heading">
+                      <span>Total Spent</span>
+                      <span className="card-icon orange">↗</span>
+                    </div>
+                    <h2>{formatAmount(currentSpent)}</h2>
+                    <p className="muted">
+                      Expenses in the selected month
+                    </p>
+                  </div>
+
+                  <div className="summary-card">
+                    <div className="card-heading">
+                      <span>Remaining</span>
+                      <span className="card-icon green">▤</span>
+                    </div>
+                    <h2>
+                      {currentBudget > 0
+                        ? formatAmount(remainingBudget)
+                        : '—'}
+                    </h2>
+                    <p className="muted">Budget left to spend</p>
+                  </div>
+                </section>
+
+                <div className="panel budget-panel" style={{ marginTop: 20 }}>
+                  <div className="panel-heading">
+                    <div>
+                      <h3>Budget Usage</h3>
+                      <p>
+                        {currentBudget > 0
+                          ? 'Your spending compared with your budget'
+                          : 'Save a budget to see your usage'}
+                      </p>
+                    </div>
+                    <strong>
+                      {currentBudget > 0
+                        ? `${budgetPercentage.toFixed(2)}%`
+                        : '—'}
+                    </strong>
+                  </div>
+
+                  <div className="progress-track">
+                    <div
+                      className="progress-fill"
+                      style={{
+                        width: `${
+                          currentBudget > 0
+                            ? Math.min(budgetPercentage, 100)
+                            : 0
+                        }%`,
+                      }}
+                    ></div>
+                  </div>
+
+                  <div className="budget-caption">
+                    <span>{formatAmount(currentSpent)} spent</span>
+                    <span>
+                      {currentBudget > 0
+                        ? `${formatAmount(currentBudget)} budget`
+                        : 'No budget set'}
+                    </span>
+                  </div>
+
+                  <div className="budget-note">
+                    <span className="note-icon">✓</span>
+                    <p>
+                      {currentBudget === 0
+                        ? 'Enter and save a budget amount to start tracking.'
+                        : currentSpent > currentBudget
+                        ? 'You have exceeded your budget for this month.'
+                        : 'You are within your budget for this month.'}
+                    </p>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* Reports Page */}
+        {activePage === 'Reports' && (
+          <section className="panel feature-page">
+            <div className="feature-heading">
+              <div>
+                <h2>Reports</h2>
+                <p>Understand your spending patterns.</p>
+              </div>
+            </div>
+
+            {/* Month and Year Selector */}
+            <div className="expense-form">
+              <h3>Choose Report Period</h3>
+
+              <div className="form-grid">
+                <div className="form-field">
+                  <label htmlFor="reportMonth">Month</label>
+                  <select
+                    id="reportMonth"
+                    value={reportMonth}
+                    onChange={(event) =>
+                      setReportMonth(event.target.value)
+                    }
+                  >
+                    {monthNames.map((name, index) => (
+                      <option key={name} value={String(index + 1)}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="reportYear">Year</label>
+                  <input
+                    id="reportYear"
+                    type="number"
+                    min="1"
+                    value={reportYear}
+                    onChange={(event) =>
+                      setReportYear(event.target.value)
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Report Summary */}
+            {reportLoading ? (
+              <p className="list-message">Loading your report...</p>
+            ) : reportError ? (
+              <p className="form-message error">{reportError}</p>
+            ) : (
+              <>
+                <section className="summary-grid" style={{ marginTop: 20 }}>
+                  <div className="summary-card">
+                    <div className="card-heading">
+                      <span>Total Spending</span>
+                      <span className="card-icon purple">₹</span>
+                    </div>
+                    <h2>{formatAmount(reportTotal)}</h2>
+                    <p className="muted">
+                      Total expenses for this month
+                    </p>
+                  </div>
+
+                  <div className="summary-card">
+                    <div className="card-heading">
+                      <span>Categories Used</span>
+                      <span className="card-icon orange">▤</span>
+                    </div>
+                    <h2>{reportData.length}</h2>
+                    <p className="muted">
+                      Categories with expenses
+                    </p>
+                  </div>
+
+                  <div className="summary-card">
+                    <div className="card-heading">
+                      <span>Average per Category</span>
+                      <span className="card-icon green">₹</span>
+                    </div>
+                    <h2>
+                      {formatAmount(
+                        reportData.length > 0
+                          ? reportTotal / reportData.length
+                          : 0
+                      )}
+                    </h2>
+                    <p className="muted">
+                      Average spending across used categories
+                    </p>
+                  </div>
+                </section>
+
+                {/* Category Breakdown */}
+                <div className="panel budget-panel" style={{ marginTop: 20 }}>
+                  <div className="panel-heading">
+                    <div>
+                      <h3>Category-wise Spending</h3>
+                      <p>
+                        {monthNames[Number(reportMonth) - 1]} {reportYear}
+                      </p>
+                    </div>
+                  </div>
+
+                  {reportData.length === 0 ? (
+                    <div className="empty-state">
+                      <div className="empty-icon">◷</div>
+                      <h3>No expenses found</h3>
+                      <p>
+                        There are no recorded expenses for this month.
+                      </p>
+                    </div>
+                  ) : (
+                    <div style={{ marginTop: 20 }}>
+                      {sortedReportData.map((item) => {
+                        const categoryTotal = Number(
+                          item.totalAmount || 0
+                        );
+
+                        const percentage =
+                          reportTotal > 0
+                            ? (categoryTotal / reportTotal) * 100
+                            : 0;
+
+                        const barWidth =
+                          highestCategoryTotal > 0
+                            ? (categoryTotal / highestCategoryTotal) * 100
+                            : 0;
+
+                        return (
+                          <div
+                            key={item.categoryId}
+                            style={{ marginBottom: 24 }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 12,
+                                marginBottom: 9,
+                              }}
+                            >
+                              <strong>{item.categoryName}</strong>
+
+                              <div style={{ textAlign: 'right' }}>
+                                <strong>
+                                  {formatAmount(categoryTotal)}
+                                </strong>
+                                <small
+                                  style={{
+                                    display: 'block',
+                                    color: '#9297a8',
+                                    marginTop: 3,
+                                  }}
+                                >
+                                  {percentage.toFixed(1)}%
+                                </small>
+                              </div>
+                            </div>
+
+                            <div
+                              style={{
+                                width: '100%',
+                                height: 10,
+                                background: '#eef0f6',
+                                borderRadius: 20,
+                                overflow: 'hidden',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  width: `${barWidth}%`,
+                                  height: '100%',
+                                  background: '#635bdb',
+                                  borderRadius: 20,
+                                  transition: 'width 0.3s ease',
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default App;

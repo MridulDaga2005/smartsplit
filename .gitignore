@@ -1,0 +1,5 @@
+# Local configuration and secrets
+/backend/backend/config/application-local.properties
+.env
+.env.*
+!.env.example
