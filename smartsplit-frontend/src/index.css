@@ -16,3 +16,20 @@ body {
 button {
   font-family: inherit;
 }
+:root {
+  color-scheme: dark;
+  --canvas: #0b0e13;
+  --surface: #151a22;
+  --inset: #0f131b;
+  --line: #29303c;
+  --ink: #f2f5fc;
+  --muted: #a7afc1;
+  --accent: #c1fa78;
+  --ramp: linear-gradient(90deg, #6ae4be, var(--accent));
+  background: var(--canvas);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  scrollbar-color: #404956 var(--canvas);
+}
+::selection { background: var(--accent); color: #132013; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }

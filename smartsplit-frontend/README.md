@@ -1,16 +1,21 @@
-# React + Vite
+﻿# SmartSplit frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React and Vite provide the dashboard, transaction forms, budget controls, category reports and Ask SmartSplit. See the [project setup](../README.md) for the database, first user and Spring Boot configuration.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+From this directory with Node.js 24 and npm installed, run the following commands.
 
-## React Compiler
+```sh
+npm ci
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+On Windows PowerShell, use `npm.cmd` if script execution is restricted. Open [localhost:5173](http://localhost:5173). The API is expected at `http://localhost:8080/api`. Keep Gemini credentials in the backend environment.
 
-## Expanding the ESLint configuration
+## Check your changes
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- `npm run build` creates a production bundle in `dist/`.
+- `npm run lint` runs ESLint. The Budgets page currently has a known React effect warning treated as an error.
+- Try the three chat shortcuts without a key. With Gemini configured, try **Use sample note** under Transactions and verify that discarding a draft leaves the expense list unchanged.
+- For voice input, use a supported browser on localhost or HTTPS. Test English and Hindi, cancellation and microphone denial. Typed input remains available.

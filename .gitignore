@@ -1,5 +1,11 @@
 # Local configuration and secrets
-/backend/backend/config/application-local.properties
+/backend/config/application-local.properties
 .env
 .env.*
 !.env.example
+
+# Local tooling and work in progress
+/.vscode/
+/smartsplit-ai-expense-inbox.patch
+/forecast/.venv/
+__pycache__/

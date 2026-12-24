@@ -1,0 +1,19 @@
+.voice { min-width: 0; margin: 6px 0 10px; }
+.voice-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.voice .voice-controls :is(button, select), .finance-chat .read-answer {
+  width: auto; max-width: 100%; min-height: 38px; padding: 8px 12px;
+  border: 1px solid #50466c; background: #252039; color: #ded4ff;
+  border-radius: 12px; font-weight: 600; line-height: 1.4; font-family: inherit;
+  font-size: 13px; cursor: pointer; overflow-wrap: anywhere;
+}
+.voice .voice-controls button:hover:not(:disabled), .finance-chat .read-answer:hover { background: #40365f; }
+.voice .voice-controls .mic { display: inline-flex; align-items: center; gap: 7px; }
+.voice .voice-controls .mic[aria-pressed=true] { color: #ffb4bc; background: #412334; border-color: #ab5568; }
+.voice .voice-controls :disabled { opacity: .55; cursor: default; }
+.voice-status { margin-top: 7px; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.voice-status .voice-controls { margin-top: 6px; }
+.finance-chat .read-answer { margin-top: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .mic[aria-pressed=true] svg { animation: mic-pulse .8s ease-in-out infinite alternate; }
+  @keyframes mic-pulse { to { transform: scale(1.17); opacity: .6; } }
+}

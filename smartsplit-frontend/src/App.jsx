@@ -1,5 +1,7 @@
 
 import { useEffect, useState } from 'react';
+import ExpenseInbox from './ExpenseInbox.jsx';
+import FinanceChat from './FinanceChat.jsx';
 import './App.css';
 
 const API_BASE = 'http://localhost:8080/api';
@@ -34,6 +36,7 @@ function App() {
     String(today.getMonth() + 1)
   );
   const [budgetSummary, setBudgetSummary] = useState(null);
+  const [dashboardBudget, setDashboardBudget] = useState(null);
   const [budgetLoading, setBudgetLoading] = useState(false);
   const [budgetSubmitting, setBudgetSubmitting] = useState(false);
   const [budgetError, setBudgetError] = useState('');
@@ -49,10 +52,11 @@ function App() {
   const [reportError, setReportError] = useState('');
 
   const menuItems = [
-    { name: 'Dashboard', icon: '▦' },
-    { name: 'Transactions', icon: '↕' },
-    { name: 'Budgets', icon: '▤' },
-    { name: 'Reports', icon: '◷' },
+    { name: 'Dashboard', icon: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z' },
+    { name: 'Transactions', icon: 'M3 7h17l-4-4 M21 17H4l4 4' },
+    { name: 'Budgets', icon: 'M20 9V6H5a2 2 0 0 0-2 2v11h17v-5 M3 8V5l15-3v4 M21 10h-6v5h6z' },
+    { name: 'Reports', icon: 'M4 20V9h3v11z M11 20V4h3v16z M18 20v-7h3v7z' },
+    { name: 'Ask SmartSplit', icon: 'M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3Z M19 2v6 M16 5h6' },
   ];
 
   const monthNames = [
@@ -116,6 +120,28 @@ function App() {
 
     loadData();
   }, [activePage]);
+
+  // The dashboard always shows this month, independent of the Budgets page selection.
+  const currentMonth = localToday.slice(0, 7);
+  useEffect(() => {
+    if (activePage !== 'Dashboard') return;
+    const controller = new AbortController();
+    const [year, month] = currentMonth.split('-');
+    fetch(`${API_BASE}/budgets/user/${USER_ID}?year=${year}&month=${month}`, {
+      signal: controller.signal,
+    })
+      .then(async response => {
+        const data = await response.json();
+        if (response.ok) return Number(data.amount);
+        if (data.error === 'Budget not found for this month') return 0;
+        throw new Error('Budget unavailable');
+      })
+      .then(amount => setDashboardBudget({ month: currentMonth, amount }))
+      .catch(() => {
+        if (!controller.signal.aborted) setDashboardBudget({ month: currentMonth, amount: null });
+      });
+    return () => controller.abort();
+  }, [activePage, currentMonth]);
 
   // Load the selected month's budget summary.
   const loadBudgetSummary = async (year, month) => {
@@ -193,6 +219,28 @@ function App() {
   }, [activePage, reportYear, reportMonth]);
 
   // Add an expense using the Spring Boot API.
+  const saveExpense = async ({ amount, description, expenseDate, categoryId }) => {
+    const response = await fetch(`${API_BASE}/expenses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        amount: Number(amount),
+        description: description.trim(),
+        expenseDate,
+        userId: USER_ID,
+        categoryId: Number(categoryId),
+      }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => null);
+      throw new Error(errorData?.error || errorData?.message || 'Could not add the expense.');
+    }
+
+    const savedExpense = await response.json();
+    setExpenses((current) => [savedExpense, ...current]);
+  };
+
   const handleAddExpense = async (event) => {
     event.preventDefault();
 
@@ -216,33 +264,8 @@ function App() {
 
     setSubmitting(true);
 
-    const expenseRequest = {
-      amount: Number(amount),
-      description: description.trim(),
-      expenseDate,
-      userId: USER_ID,
-      categoryId: Number(categoryId),
-    };
-
     try {
-      const response = await fetch(`${API_BASE}/expenses`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(expenseRequest),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        throw new Error(
-          errorData?.message || 'Could not add the expense.'
-        );
-      }
-
-      const savedExpense = await response.json();
-
-      setExpenses((current) => [savedExpense, ...current]);
+      await saveExpense({ amount, description, expenseDate, categoryId });
       setAmount('');
       setDescription('');
       setExpenseDate(localToday);
@@ -331,21 +354,26 @@ function App() {
   };
 
   // Current month's spending for Dashboard.
-  const currentMonth = localToday.slice(0, 7);
-
-  const monthlyTotal = expenses
+  const monthExpenses = expenses
     .filter((expense) =>
-      expense.expenseDate?.startsWith(currentMonth)
-    )
-    .reduce(
+      expense.expenseDate?.startsWith(currentMonth) && expense.expenseDate <= localToday
+    );
+  const monthlyTotal = monthExpenses.reduce(
       (total, expense) => total + Number(expense.amount || 0),
       0
     );
 
   // Budget summary values.
-  const currentBudget = Number(
-    budgetSummary?.budgetAmount ?? budgetSummary?.amount ?? 0
-  );
+  const currentBudget = activePage === 'Dashboard'
+    ? (dashboardBudget?.month === currentMonth ? dashboardBudget.amount : undefined)
+    : Number(budgetSummary?.budgetAmount ?? budgetSummary?.amount ?? 0);
+  const budgetStatus = currentBudget === undefined ? 'Loading…'
+    : currentBudget === null ? 'Unavailable' : 'Not set';
+
+  const available = Math.round((currentBudget - monthlyTotal) * 100) / 100;
+  const budgetReady = currentBudget > 0 && !loading && !error;
+  const budgetTone = !budgetReady ? '' : available < 0 ? 'over'
+    : available <= currentBudget * 0.3 ? 'low' : 'healthy';
 
   const currentSpent = Number(
     budgetSummary?.totalSpent ?? budgetSummary?.spent ?? 0
@@ -394,7 +422,7 @@ function App() {
       {/* Sidebar */}
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-icon">S</div>
+          <img src="/split.svg" width="38" height="38" alt="" />
           <span>SmartSplit</span>
         </div>
 
@@ -404,11 +432,13 @@ function App() {
           {menuItems.map((item) => (
             <button
               key={item.name}
+              aria-current={activePage === item.name ? "page" : undefined}
               className={`nav-item ${
                 activePage === item.name ? 'active' : ''
               }`}
               onClick={() => {
                 setActivePage(item.name);
+                window.scrollTo(0, 0);
                 setError('');
                 setSuccess('');
                 setBudgetError('');
@@ -416,7 +446,7 @@ function App() {
                 setReportError('');
               }}
             >
-              <span>{item.icon}</span>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true"><path d={item.icon} /></svg>
               {item.name}
             </button>
           ))}
@@ -440,24 +470,34 @@ function App() {
           <div>
             <h1>{activePage}</h1>
             <p>
-              {activePage === 'Dashboard'
-                ? "Here's what's happening with your expenses."
-                : `Manage and view your ${activePage.toLowerCase()}.`}
+              {{
+                Dashboard: 'Your spending and budget at a glance.',
+                Transactions: 'Add an expense or review your history.',
+                Budgets: 'Set a monthly limit and track what remains.',
+                Reports: 'Explore spending by month and category.',
+                'Ask SmartSplit': 'Ask about spending and your monthly budget.',
+              }[activePage]}
             </p>
           </div>
 
-          <button className="profile-button">M</button>
+          <time className="period" dateTime={currentMonth}>{today.toLocaleDateString("en-IN", {month: "short", year: "numeric"})}</time>
         </header>
 
+        {activePage === 'Ask SmartSplit' && <FinanceChat apiBase={API_BASE} />}
         {/* Dashboard */}
         {activePage === 'Dashboard' && (
           <>
             <section className="welcome">
+              <svg className="contours" viewBox="0 0 800 200" preserveAspectRatio="none" aria-hidden="true">
+                {Array.from({ length: 36 }, (_, i) => (
+                  <path key={i} d={`M0 ${190 + i * 2} C240 ${215 - i * 7} 320 ${-170 + i * 13} 490 ${90 + i * 3} S710 ${-85 + i * 5} 840 ${10 + i * 4}`} />
+                ))}
+              </svg>
               <div>
-                <p className="eyebrow">OVERVIEW</p>
-                <h2>Welcome back!</h2>
+                <p className="eyebrow">MONTH TO DATE</p>
+                <h2>{loading || error ? "Spending overview" : formatAmount(monthlyTotal)}</h2>
                 <p>
-                  Keep track of your spending and stay on budget.
+                  Spent in {today.toLocaleDateString("en-IN", {month: "long"})} across all categories
                 </p>
               </div>
 
@@ -477,33 +517,36 @@ function App() {
             <section className="summary-grid">
               <div className="summary-card">
                 <div className="card-heading">
-                  <span>Total Balance</span>
+                  <span>Average Daily Spending</span>
                   <span className="card-icon purple">₹</span>
                 </div>
-                <h2>₹24,500.00</h2>
-                <p className="muted">Your available balance</p>
+                <h2>{loading || error ? '—' : formatAmount(monthlyTotal / today.getDate())}</h2>
+                <p className="muted">Per calendar day this month, including today</p>
               </div>
 
               <div className="summary-card">
                 <div className="card-heading">
-                  <span>Monthly Spending</span>
+                  <span>Transactions this month</span>
                   <span className="card-icon orange">↗</span>
                 </div>
-                <h2>{formatAmount(monthlyTotal)}</h2>
-                <p className="muted">Spent this month</p>
+                <h2>{loading || error ? '—' : monthExpenses.length}</h2>
+                <p className="muted">{new Set(monthExpenses.map(item => item.categoryId)).size} categories this month</p>
               </div>
 
-              <div className="summary-card">
+              <div className="summary-card available-budget" data-tone={budgetTone}>
                 <div className="card-heading">
-                  <span>Monthly Budget</span>
-                  <span className="card-icon green">▤</span>
+                  <span>Available Budget</span>
+                  <span className="card-icon" aria-hidden="true">▤</span>
                 </div>
                 <h2>
-                  {currentBudget > 0
-                    ? formatAmount(currentBudget)
-                    : 'Not set'}
+                  {budgetReady ? formatAmount(Math.max(available, 0))
+                    : currentBudget > 0 ? '—' : budgetStatus}
                 </h2>
-                <p className="muted">Your planned spending limit</p>
+                <p className="muted">
+                  {!budgetReady ? 'This month’s remaining budget'
+                    : available < 0 ? `${formatAmount(-available)} over budget`
+                    : `${(available / currentBudget * 100).toFixed(2)}% left of ${formatAmount(currentBudget)}`}
+                </p>
               </div>
             </section>
 
@@ -535,7 +578,7 @@ function App() {
                 ) : (
                   sortedExpenses.slice(0, 4).map((expense) => (
                     <div className="transaction" key={expense.id}>
-                      <div className="transaction-icon shopping">₹</div>
+                      <div className="transaction-icon" data-category={expense.categoryName}>₹</div>
 
                       <div className="transaction-details">
                         <strong>{expense.description}</strong>
@@ -596,14 +639,14 @@ function App() {
                           (monthlyTotal / currentBudget) *
                           100
                         ).toFixed(2)}% used`
-                      : 'No budget set'}
+                      : budgetStatus}
                   </span>
                   <span>
                     {currentBudget > 0
                       ? `${formatAmount(
                           Math.max(currentBudget - monthlyTotal, 0)
                         )} left`
-                      : 'Set a budget'}
+                      : currentBudget === 0 ? 'Set a budget' : ''}
                   </span>
                 </div>
 
@@ -625,14 +668,13 @@ function App() {
         {/* Transactions Page */}
         {activePage === 'Transactions' && (
           <section className="panel feature-page">
-            <div className="feature-heading">
-              <div>
-                <h2>Transactions</h2>
-                <p>
-                  Add an expense and view your saved transactions.
-                </p>
-              </div>
-            </div>
+            <ExpenseInbox
+              apiBase={API_BASE}
+              categories={categories}
+              referenceDate={localToday}
+              saveExpense={saveExpense}
+              loadingCategories={loading}
+            />
 
             <form className="expense-form" onSubmit={handleAddExpense}>
               <h3>Add New Expense</h3>
@@ -747,7 +789,7 @@ function App() {
               <div className="expense-list">
                 {sortedExpenses.map((expense) => (
                   <div className="transaction" key={expense.id}>
-                    <div className="transaction-icon shopping">₹</div>
+                    <div className="transaction-icon" data-category={expense.categoryName}>₹</div>
 
                     <div className="transaction-details">
                       <strong>{expense.description}</strong>
@@ -771,13 +813,6 @@ function App() {
         {/* Budgets Page */}
         {activePage === 'Budgets' && (
           <section className="panel feature-page">
-            <div className="feature-heading">
-              <div>
-                <h2>Budgets</h2>
-                <p>Plan and manage your monthly spending.</p>
-              </div>
-            </div>
-
             <form className="expense-form" onSubmit={handleSaveBudget}>
               <h3>Set Monthly Budget</h3>
 
@@ -967,13 +1002,6 @@ function App() {
         {/* Reports Page */}
         {activePage === 'Reports' && (
           <section className="panel feature-page">
-            <div className="feature-heading">
-              <div>
-                <h2>Reports</h2>
-                <p>Understand your spending patterns.</p>
-              </div>
-            </div>
-
             {/* Month and Year Selector */}
             <div className="expense-form">
               <h3>Choose Report Period</h3>
@@ -1118,7 +1146,7 @@ function App() {
                                 <small
                                   style={{
                                     display: 'block',
-                                    color: '#9297a8',
+                                    color: 'var(--muted)',
                                     marginTop: 3,
                                   }}
                                 >
@@ -1131,7 +1159,7 @@ function App() {
                               style={{
                                 width: '100%',
                                 height: 10,
-                                background: '#eef0f6',
+                                background: 'var(--line)',
                                 borderRadius: 20,
                                 overflow: 'hidden',
                               }}
@@ -1140,7 +1168,7 @@ function App() {
                                 style={{
                                   width: `${barWidth}%`,
                                   height: '100%',
-                                  background: '#635bdb',
+                                  background: 'var(--ramp)',
                                   borderRadius: 20,
                                   transition: 'width 0.3s ease',
                                 }}
