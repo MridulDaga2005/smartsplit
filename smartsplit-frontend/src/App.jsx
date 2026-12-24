@@ -35,9 +35,9 @@ function App() {
   const [budgetMonth, setBudgetMonth] = useState(
     String(today.getMonth() + 1)
   );
-  const [budgetSummary, setBudgetSummary] = useState(null);
+  const [budgetSummary, setBudgetSummary] = useState(undefined);
   const [dashboardBudget, setDashboardBudget] = useState(null);
-  const [budgetLoading, setBudgetLoading] = useState(false);
+  const budgetLoading = budgetSummary === undefined;
   const [budgetSubmitting, setBudgetSubmitting] = useState(false);
   const [budgetError, setBudgetError] = useState('');
   const [budgetSuccess, setBudgetSuccess] = useState('');
@@ -143,46 +143,37 @@ function App() {
     return () => controller.abort();
   }, [activePage, currentMonth]);
 
-  // Load the selected month's budget summary.
-  const loadBudgetSummary = async (year, month) => {
-    setBudgetLoading(true);
-    setBudgetError('');
+  // Undefined means pending, null means the selected month has no saved budget.
+  useEffect(() => {
+    if (activePage !== 'Budgets' || !budgetLoading) return;
+    const controller = new AbortController();
+    const { signal } = controller;
 
-    try {
-      const response = await fetch(
-        `${API_BASE}/budgets/user/${USER_ID}/summary?year=${year}&month=${month}`
-      );
-
-      if (!response.ok) {
+    async function loadSummary() {
+      try {
+        const params = new URLSearchParams({ year: budgetYear, month: budgetMonth });
+        const response = await fetch(
+          API_BASE + '/budgets/user/' + USER_ID + '/summary?' + params,
+          { signal }
+        );
+        const data = await response.json();
+        if (signal.aborted) return;
+        if (!response.ok && data.error !== 'Budget not found for this month') {
+          throw new Error(data.error || 'Could not load this budget.');
+        }
+        setBudgetSummary(response.ok ? data : null);
+        setBudgetAmount(response.ok ? String(data.budgetAmount ?? data.amount ?? '') : '');
+      } catch (err) {
+        if (signal.aborted) return;
+        setBudgetError(err.message);
         setBudgetSummary(null);
         setBudgetAmount('');
-        return;
       }
-
-      const data = await response.json();
-      setBudgetSummary(data);
-      setBudgetAmount(
-        data.budgetAmount !== undefined && data.budgetAmount !== null
-          ? String(data.budgetAmount)
-          : data.amount !== undefined && data.amount !== null
-          ? String(data.amount)
-          : ''
-      );
-    } catch (err) {
-      setBudgetError(
-        `${err.message} Make sure your Spring Boot backend is running.`
-      );
-      setBudgetSummary(null);
-    } finally {
-      setBudgetLoading(false);
     }
-  };
 
-  useEffect(() => {
-    if (activePage === 'Budgets') {
-      loadBudgetSummary(budgetYear, budgetMonth);
-    }
-  }, [activePage, budgetYear, budgetMonth]);
+    loadSummary();
+    return () => controller.abort();
+  }, [activePage, budgetYear, budgetMonth, budgetLoading]);
 
   // Load category-wise expense report for the selected month.
   useEffect(() => {
@@ -325,7 +316,7 @@ function App() {
       }
 
       setBudgetSuccess('Monthly budget saved successfully!');
-      await loadBudgetSummary(budgetYear, budgetMonth);
+      setBudgetSummary(undefined);
     } catch (err) {
       setBudgetError(
         `${err.message} Please check that the backend is running.`
@@ -437,6 +428,10 @@ function App() {
                 activePage === item.name ? 'active' : ''
               }`}
               onClick={() => {
+                if (activePage === 'Budgets' && item.name !== 'Budgets') {
+                  setBudgetSummary(undefined);
+                  setBudgetAmount('');
+                }
                 setActivePage(item.name);
                 window.scrollTo(0, 0);
                 setError('');
@@ -821,9 +816,12 @@ function App() {
                   <label htmlFor="budgetMonth">Month</label>
                   <select
                     id="budgetMonth"
+                    disabled={budgetSubmitting}
                     value={budgetMonth}
                     onChange={(event) => {
                       setBudgetMonth(event.target.value);
+                      setBudgetSummary(undefined);
+                      setBudgetAmount('');
                       setBudgetSuccess('');
                       setBudgetError('');
                     }}
@@ -841,11 +839,14 @@ function App() {
                   <label htmlFor="budgetYear">Year</label>
                   <input
                     id="budgetYear"
+                    disabled={budgetSubmitting}
                     type="number"
                     min="1"
                     value={budgetYear}
                     onChange={(event) => {
                       setBudgetYear(event.target.value);
+                      setBudgetSummary(undefined);
+                      setBudgetAmount('');
                       setBudgetSuccess('');
                       setBudgetError('');
                     }}
@@ -857,6 +858,7 @@ function App() {
                   <label htmlFor="budgetAmount">Budget Amount (₹)</label>
                   <input
                     id="budgetAmount"
+                    disabled={budgetLoading || budgetSubmitting}
                     type="number"
                     min="0.01"
                     step="0.01"
